@@ -2,12 +2,14 @@
 :: ######### HiGate 按鍵精靈 #########
 ::
 :: @name HiGate Auto Connect
-:: @version 1.0.5
+:: @version 1.0.6
 :: @description HiGate helper
 :: @author ns3943, kwshih23
 :: @downloadURL https://raw.githubusercontent.com/kwshih23/cht-tools/refs/heads/main/HiGateAutoConnect.txt
 ::
-:: # HiGate Auto Connect 1.0.5
+:: # HiGate Auto Connect 1.0.6
+:: 修正啟動HiGate時跳出安全警告 
+::
 ::
 :: ## 功能
 :: * 一鍵啟動 HiGate 並自動連線
@@ -187,6 +189,7 @@ function Start-HiGate {
             break
         } else {
             Log "HiGate 查找視窗: ❌ 無法抓取 HiGate 視窗，嘗試啟動 HiGate 程式..." Yellow
+            Unblock-File -LiteralPath "C:\Program Files (x86)\HiGate\HiGate.exe"
             Start-Process "C:\Users\Public\Desktop\執行 HiGate 客戶端軟體.lnk"
             Start-Sleep -Seconds 5
         }
