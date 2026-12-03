@@ -669,6 +669,9 @@ function Start-HiGate {
                 $window = Get-Window -WindowTitle "HiGate連線軟體"
                 if ($window -ne $null) {
                     $controls = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                    [void][Win32API]::ShowWindow($window.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
+                    [void][Win32API]::BringWindowToTop($window.Current.NativeWindowHandle)
+                    [void][Win32API]::SetForegroundWindow($window.Current.NativeWindowHandle)
                     if ($mode -eq "otp") {
                         Log "  認證列表: 選擇OTP簡訊"
                         Show-Highlight $controls[2].Current.NativeWindowHandle -seconds 2 -thick 3
@@ -683,8 +686,8 @@ function Start-HiGate {
                         $retryCount = 0
                     } elseif ($mode -eq "bio") {
                         Log "  認證列表: 生物辨識"
-                        Show-Highlight $controls[0].Current.NativeWindowHandle -seconds 2 -thick 3
-                        Send-Click $controls[0]
+                        Show-Highlight $controls[3].Current.NativeWindowHandle -seconds 2 -thick 3
+                        Send-Click $controls[3]
                         $step = "AuthBio"
                         $retryCount = 0
                     }
@@ -710,14 +713,11 @@ function Start-HiGate {
                     } else {
                         $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
                         $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
-                        if ($title -ne $null) {
+                        if ($controls[0].Current.Name.Length -eq 0) {Set-Text $controls[0] $pass}
 
-                            if ($controls[0].Current.Name.Length -eq 0) {Set-Text $controls[0] $pass}
-
-                            if ($btns[1].Current.IsEnabled) {
-                                Log "  生物辨識登入: 執行登入"
-                                [Win32API]::SendEnter($window.Current.NativeWindowHandle)
-                            }
+                        if ($btns[0].Current.IsEnabled) {
+                            Log "  生物辨識登入: 執行登入"
+                            [Win32API]::SendEnter($window.Current.NativeWindowHandle)
                         }
                         Start-Sleep -Seconds 3
                     }
@@ -727,41 +727,6 @@ function Start-HiGate {
                         $step = "Start"
                         $retryCount = 0
                         Log "  生物辨識登入: 視窗可能有問題，重新開始。"
-                    }
-                }
-            }
-            "AuthCard" {
-                Log "步驟: 憑證登入"
-                $window = Get-Window -WindowTitle "HiGate連線軟體"
-                
-               
-                if ($window -ne $null) {
-                    $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "憑證登入"
-                    if ($title -eq $null) {
-                        Log "  憑證登入: 登入中..."
-                        $step = "Connecting"
-                        $retryCount = 0
-                    } else {
-                        $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
-                        $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
-                        if ($title -ne $null) {
-
-                            if ($controls[1].Current.Name.Length -eq 0 -or $controls[1].Current.Name -eq "請輸入LDAP密碼") {Set-Text $controls[1] $pass}
-                            if ($controls[0].Current.Name.Length -eq 0 -or $controls[0].Current.Name -eq "請輸入卡片密碼") { Set-Text $controls[0] $token }
-                            
-                            if ($btns[1].Current.IsEnabled) {
-                                Log "  憑證登入: 執行登入"
-                                [Win32API]::SendEnter($window.Current.NativeWindowHandle)
-                            }
-                        }
-                        Start-Sleep -Seconds 3
-                    }
-                } else {
-                    $retryCount++
-                    if($retryCount -ge 5) {
-                        $step = "Start"
-                        $retryCount = 0
-                        Log "  憑證登入: 視窗可能有問題，重新開始。"
                     }
                 }
             }
@@ -807,7 +772,38 @@ function Start-HiGate {
                         Log "  OTP登入: 視窗可能有問題，重新開始。"
                     }
                 }
-
+            }
+            "AuthCard" {
+                Log "步驟: 憑證登入"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                
+               
+                if ($window -ne $null) {
+                    $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "憑證登入"
+                    if ($title -eq $null) {
+                        Log "  憑證登入: 登入中..."
+                        $step = "Connecting"
+                        $retryCount = 0
+                    } else {
+                        $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
+                        $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                        if ($controls[1].Current.Name.Length -eq 0 -or $controls[1].Current.Name -eq "請輸入LDAP密碼") {Set-Text $controls[1] $pass}
+                        if ($controls[0].Current.Name.Length -eq 0 -or $controls[0].Current.Name -eq "請輸入卡片密碼") { Set-Text $controls[0] $token }
+                        
+                        if ($btns[1].Current.IsEnabled) {
+                            Log "  憑證登入: 執行登入"
+                            [Win32API]::SendEnter($window.Current.NativeWindowHandle)
+                        }
+                        Start-Sleep -Seconds 3
+                    }
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  憑證登入: 視窗可能有問題，重新開始。"
+                    }
+                }
             }
             "Connecting" {
                 Log "步驟: 連線中"
