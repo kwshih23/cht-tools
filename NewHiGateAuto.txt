@@ -1,0 +1,883 @@
+@echo off
+:: ######### NewHiGate 按鍵精靈 #########
+:: @name NewHiGate Auto Connect
+:: @version 2.0.0
+:: @description 
+:: @author kwshih23
+:: @downloadURL
+::
+:: # HiGate Auto Connect v2.0.0
+::
+:: ## 功能
+:: * 一鍵啟動 HiGate 並自動連線
+:: * 自動輸入IP、帳號、IC卡 PIN token
+:: * VPN 斷線自動重新連線
+::
+:: ## 特色
+:: * 無任何外掛程式，僅透過 powershell 操作視窗，乾淨無毒
+:: * 本文即程式碼，歡迎
+:: * VPN 斷線自動重新連線
+::
+:: ## 使用
+:: 1. 本文全選 (Ctrl + a)，複製 (Ctrl + c)
+:: 2. 登入桌面雲維運終端
+:: 3. 開啟命令提示字元 "cmd"
+:: 4. 在命令提示字元 "cmd" 窗口，貼上本文 (Ctrl + v)
+:: 5. 在新彈出的powershell 視窗填入 IP、帳號、PIN
+:: 
+:: ## 跳過填寫的做法
+:: 將下面第六行位置
+:: $serverIP = ""
+:: $account = ""
+:: $token = ""
+:: $pass = ""
+:: $mode = ""
+:: 改成想要的資料如
+:: $serverIP = "192.168.1.1"
+:: $account = "帳號"
+:: $token = "PIN"
+:: $pass = "PASS"
+:: mode 只能填寫 bio, otp, card
+:: $mode = "bio" 
+::
+:: ##############################
+
+powershell
+
+Start-Sleep -Seconds 5
+
+
+$content = @'
+
+######################
+$serverIP = ""
+$account = ""
+$token = ""
+$pass = ""
+# bio, otp, card 
+$mode = ""
+######################
+
+#####WIN32API#########
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public struct RECT { public int Left, Top, Right, Bottom; }
+public class Win32API {
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, string lParam);
+   
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, int wParam, int lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern IntPtr PostMessage(IntPtr hWnd, uint Msg, int wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+    
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetFocus(IntPtr hWnd);
+    
+    public const uint BM_CLICK = 0x00F5;
+    public const uint WM_SETTEXT = 0x000C;
+    public const uint WM_CLOSE = 0x0010;
+    public const uint WM_SETFOCUS = 0x0007;
+    public const int SW_RESTORE = 9;
+    public const int SW_SHOW = 5;
+    public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_LBUTTONUP = 0x0202;
+    public const int MK_LBUTTON = 1;
+    public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_KEYUP = 0x0101;
+    public const int VK_RETURN = 0x0D; // Enter 鍵
+    public const int VK_ESCAPE = 0x1B; // Esc 鍵
+
+    public static void SendEnter(IntPtr hwnd) {
+        PostMessage(hwnd, WM_KEYDOWN, VK_RETURN, (IntPtr)0x00000001);
+        PostMessage(hwnd, WM_KEYUP, VK_RETURN, (IntPtr)0xC0000001);
+    }
+    public static void SendEsc(IntPtr hwnd) {
+        PostMessage(hwnd, WM_KEYDOWN, VK_ESCAPE, (IntPtr)0x00000001);
+        PostMessage(hwnd, WM_KEYUP, VK_ESCAPE, (IntPtr)0xC0000001);
+    }
+
+}
+"@
+##############
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public class WTSLockAPI
+{
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    public static extern bool WTSQuerySessionInformation(
+        IntPtr hServer,
+        int sessionId,
+        int wtsInfoClass,
+        out IntPtr ppBuffer,
+        out int pBytesReturned
+    );
+
+    [DllImport("wtsapi32.dll")]
+    public static extern void WTSFreeMemory(IntPtr pMemory);
+}
+"@ -ErrorAction SilentlyContinue
+
+
+function Test-WindowsSessionLocked {
+
+    $sessionId = (Get-Process -Id $PID).SessionId
+
+    $buffer = [IntPtr]::Zero
+    $bytesReturned = 0
+
+    # WTSSessionInfoEx = 25
+    $success = [WTSLockAPI]::WTSQuerySessionInformation(
+        [IntPtr]::Zero,
+        $sessionId,
+        25,
+        [ref]$buffer,
+        [ref]$bytesReturned
+    )
+
+    if (-not $success) {
+        $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw "WTS API Error: $errorCode"
+    }
+
+    try {
+        if ($bytesReturned -lt 20) {
+            throw "WTS 回傳資料長度不足: $bytesReturned"
+        }
+
+        # WTSINFOEX.Level
+        $level = [Runtime.InteropServices.Marshal]::ReadInt32(
+            $buffer, 0
+        )
+
+        if ($level -ne 1) {
+            return $null
+        }
+
+
+        $flags = [Runtime.InteropServices.Marshal]::ReadInt32(
+            $buffer, 16
+        )
+
+        switch ($flags) {
+            0  { return $true }   # Locked
+            1  { return $false }  # Unlocked
+            default { return $null }
+        }
+    }
+    finally {
+        [WTSLockAPI]::WTSFreeMemory($buffer)
+    }
+}
+
+
+##############
+function Log {
+    param (
+        [string]$Message,
+        [string]$Color = "White"
+    )
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    Write-Host "$timestamp - $Message" -ForegroundColor $Color
+}
+function Get-HiGateGateway {
+    $route = route print | Select-String "0.0.0.0        128.0.0.0"
+    if ([string]::IsNullOrWhiteSpace($route)) {
+        return ""
+    } else {
+        $columns = $route.ToString().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
+        $defaultGateway = $columns[2]
+        return $defaultGateway
+    }
+}
+function Get-DefaultGateway {
+    $route = route print | Select-String "0.0.0.0          0.0.0.0"
+    if ([string]::IsNullOrWhiteSpace($route)) {
+        return ""
+    } else {
+        $columns = $route.ToString().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
+        $defaultGateway = $columns[2]
+        return $defaultGateway
+    }
+}
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+function Show-Highlight([IntPtr]$h, [int]$seconds = 2, [int]$thick = 3) {
+    $r = New-Object RECT
+    [Win32API]::GetWindowRect($h, [ref]$r) | Out-Null
+    $f = New-Object System.Windows.Forms.Form
+    $f.FormBorderStyle = 'None'
+    $f.ShowInTaskbar = $false
+    $f.TopMost = $true
+    $f.StartPosition = 'Manual'
+    $f.BackColor = [System.Drawing.Color]::Red
+    $f.TransparencyKey = [System.Drawing.Color]::Lime
+    $f.Padding = New-Object System.Windows.Forms.Padding($thick)
+    $f.Bounds = New-Object System.Drawing.Rectangle($r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top))
+    $inner = New-Object System.Windows.Forms.Panel
+    $inner.BackColor = [System.Drawing.Color]::Lime
+    $inner.Dock = 'Fill'
+    $f.Controls.Add($inner)
+    $f.Show()
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+    $f.Close()
+}
+
+
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+function Get-Window {
+    param(
+        [Parameter(Mandatory)]
+        [string]$WindowTitle
+    )
+
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NameProperty,
+        $WindowTitle
+    )
+
+    $root.FindFirst(
+        [System.Windows.Automation.TreeScope]::Children,
+        $condition
+    )
+}
+function Get-WindowControls {
+    param(
+        [Parameter(Mandatory)]
+        [System.Windows.Automation.AutomationElement]$Window,
+
+        [string]$ClassName = "*",
+
+        [string]$Name = ""
+    )
+
+    $children = $Window.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition
+    )
+
+    @(
+        foreach ($child in $children) {
+            if (
+                $child.Current.ClassName -like $ClassName -and
+                $child.Current.Name -like $Name
+            ) {
+                $child
+            }
+        }
+    )
+}
+
+function Send-Click {
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Windows.Automation.AutomationElement]$Window,
+        [int]$DelayMilliseconds = 100
+    )
+    $Handle = $Window.Current.NativeWindowHandle
+    Show-Highlight $Handle -seconds 1 -thick 3
+
+    $r = New-Object RECT
+    [Win32API]::GetWindowRect($Handle, [ref]$r) | Out-Null
+
+    # 寬度除以 2，高度除以 2（相對座標）
+    $x = [int](($r.Right - $r.Left) / 2)
+    $y = [int](($r.Bottom - $r.Top) / 2)
+
+    $lParam = ($y -shl 16) -bor ($x -band 0xFFFF)
+
+    $down = [Win32API]::PostMessage($Handle, [Win32API]::WM_LBUTTONDOWN, [Win32API]::MK_LBUTTON, $lParam)
+    if ($DelayMilliseconds -gt 0) {
+        Start-Sleep -Milliseconds $DelayMilliseconds
+    }
+    $up = [Win32API]::PostMessage($Handle, [Win32API]::WM_LBUTTONUP, 0, $lParam)
+
+    return ($down -and $up)
+}
+
+function Set-Text {
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Windows.Automation.AutomationElement]$Window,
+        [string]$Text = "*"
+    )
+    $Handle = $Window.Current.NativeWindowHandle
+    Show-Highlight $Handle -seconds 1 -thick 3
+
+    [void][Win32API]::SendMessage($Handle, [Win32API]::WM_SETTEXT, [IntPtr]::Zero, $Text)
+}
+function ConvertFrom-SecureInput {
+    param (
+        [System.Security.SecureString]$SecureValue
+    )
+    $ptr = [System.Runtime.InteropServices.Marshal]::SecureStringToCoTaskMemUnicode($SecureValue)
+    try {
+        return [System.Runtime.InteropServices.Marshal]::PtrToStringUni($ptr)
+    }
+    finally {
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeCoTaskMemUnicode($ptr)
+    }
+}
+##############
+
+$serverIPIndex = 0
+
+function Start-HiGate {
+    param (
+        [string]$serverIP,
+        [string]$account,
+        [string]$token,
+        [string]$pass,
+        [string]$mode
+    )
+
+
+
+    do {
+
+        # 1. 輸入主要伺服器 IP
+        if ([string]::IsNullOrWhiteSpace($serverIP)) {
+            $inputValue = Read-Host "請輸入主要伺服器 IP"
+
+            if (-not [string]::IsNullOrWhiteSpace($inputValue)) {
+                $serverIP = $inputValue.Trim()
+            }
+            else {
+                Write-Host "伺服器 IP 不能為空，請重新輸入`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # 2. 輸入帳號
+        if ([string]::IsNullOrWhiteSpace($account)) {
+            $inputValue = Read-Host "請輸入帳號"
+
+            if (-not [string]::IsNullOrWhiteSpace($inputValue)) {
+                $account = $inputValue.Trim()
+            }
+            else {
+                Write-Host "帳號不能為空，請重新輸入`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # 3. 輸入密碼
+        if ([string]::IsNullOrWhiteSpace($pass)) {
+            $inputValue = Read-Host "請輸入密碼" -AsSecureString
+
+            if ($inputValue.Length -gt 0) {
+                $pass = ConvertFrom-SecureInput -SecureValue $inputValue
+            }
+            else {
+                Write-Host "密碼不能為空，請重新輸入`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # 4. 選擇驗證模式
+        if ([string]::IsNullOrWhiteSpace($mode)) {
+
+            do {
+                Write-Host "`n請選擇驗證模式：" -ForegroundColor Cyan
+                Write-Host "  [1] bio  - 生物辨識"
+                Write-Host "  [2] otp  - OTP簡訊"
+                Write-Host "  [3] card - 識別證"
+
+                $modeInput = Read-Host "請輸入選項 (1/2/3)"
+
+                switch ($modeInput.Trim()) {
+                    "1" {
+                        $mode = "bio"
+                    }
+                    "2" {
+                        $mode = "otp"
+                    }
+                    "3" {
+                        $mode = "card"
+                    }
+                    default {
+                        Write-Host "無效選項，請輸入 1、2 或 3`n" -ForegroundColor Red
+                    }
+                }
+
+            } while ($mode -notin @("bio", "otp", "card"))
+        }
+
+        # 5. 只有 card 模式才需要輸入 Token
+        if ($mode -eq "card" -and [string]::IsNullOrWhiteSpace($token)) {
+
+            $inputValue = Read-Host "請輸入 PIN token" -AsSecureString
+
+            if ($inputValue.Length -gt 0) {
+                $token = ConvertFrom-SecureInput -SecureValue $inputValue
+            }
+            else {
+                Write-Host "Token 不能為空，請重新輸入`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # 6. 檢查所有變數是否輸入
+        $allEntered = (
+            -not [string]::IsNullOrWhiteSpace($serverIP) -and
+            -not [string]::IsNullOrWhiteSpace($account) -and
+            -not [string]::IsNullOrWhiteSpace($pass) -and
+            ($mode -in @("bio", "otp", "card")) -and
+            (
+                $mode -ne "card" -or
+                -not [string]::IsNullOrWhiteSpace($token)
+            )
+        )
+
+        if (-not $allEntered) {
+            Write-Host "`n以下尚未完成輸入：" -ForegroundColor Yellow
+
+            if ([string]::IsNullOrWhiteSpace($serverIP)) {
+                Write-Host "- 伺服器 IP" -ForegroundColor Yellow
+            }
+
+            if ([string]::IsNullOrWhiteSpace($account)) {
+                Write-Host "- 帳號" -ForegroundColor Yellow
+            }
+
+            if ([string]::IsNullOrWhiteSpace($pass)) {
+                Write-Host "- 密碼" -ForegroundColor Yellow
+            }
+
+            if ($mode -notin @("bio", "otp", "card")) {
+                Write-Host "- 驗證模式" -ForegroundColor Yellow
+            }
+
+            if ($mode -eq "card" -and [string]::IsNullOrWhiteSpace($token)) {
+                Write-Host "- PIN Token" -ForegroundColor Yellow
+            }
+
+            Write-Host ""
+
+        }
+
+    } while (-not $allEntered)
+
+    # ==========================================
+    # 顯示輸入結果
+    # ==========================================
+    Write-Host "`n========== 設定完成 ==========" -ForegroundColor Green
+
+    Write-Host "Server IP : $serverIP"
+    Write-Host "Account   : $account"
+    Write-Host "Mode      : $mode"
+
+    if ($mode -eq "card") {
+        Write-Host "Token     : ********"
+    }
+    else {
+        Write-Host "Token     : 不需要"
+    }
+
+    Write-Host "Password  : ********"
+
+    Write-Host "==============================" -ForegroundColor Green
+
+
+    $global:serverIP = $serverIP
+    $global:account = $account
+    $global:token = $token
+    $global:pass = $pass
+    $global:mode = $mode
+
+
+    Write-Host "================ NewHiGate 啟動檢查 ================"
+
+
+    $step = "Start"
+    $retryCount = 0
+    $isConnect = $false
+    while(-not $isConnect) {
+        $locked = Test-WindowsSessionLocked
+        if ($locked -eq $true) {
+            Log "!!! 畫面鎖定，暫停操作" Yellow
+            break
+        }
+    
+
+        switch ($step) {
+            "Start" {
+                Log "步驟: 尋找視窗"
+                $mainWindow = Get-Window -WindowTitle "HiGate連線軟體 v6.5.9"
+                $subWindow = Get-Window -WindowTitle "HiGate連線軟體"
+                if ($subWindow -ne $null) {
+                    # in sub window
+                    $title = Get-WindowControls -Window $subWindow -ClassName "*STATIC*" -Name "*"
+                  
+                    if ($title -eq $null) {
+                        Log "  尋找視窗: 跳轉連線中"
+                        $step = "Connecting"
+                        $retryCount = 0
+                    } else {
+                        Log "  尋找視窗: 跳轉視窗 -> $($title[0].Current.Name)"
+                        switch ($title[0].Current.Name) {
+                            "狀態診斷" {
+                                $step = "ConnectTest"
+                                $retryCount = 0
+                            }
+                            "認證列表" {
+                                $step = "AuthSelect"
+                                $retryCount = 0
+                            }
+                            "憑證登入" {
+                                $step = "AuthCard"
+                                $retryCount = 0
+                            }
+                            "OTP登入" {
+                                $step = "AuthOTP"
+                                $retryCount = 0
+                            }
+                            "生物辨識登入" {
+                                $step = "AuthBio"
+                                $retryCount = 0
+                            }
+                            "" {
+                                $step = "Connecting"
+                                $retryCount = 0
+                            }
+                        }
+                    }
+                } elseif ($mainWindow -ne $null) {
+                    Write-Host "LDAP Handle 1: $($mainWindow.Current.NativeWindowHandle)"
+                    Log "  尋找視窗: 抓取 HiGate 視窗成功! hWnd $($mainWindow.Current.NativeWindowHandle)"
+                    [Win32API]::ShowWindow($mainWindow.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
+                    [Win32API]::BringWindowToTop($mainWindow.Current.NativeWindowHandle)
+                    [Win32API]::SetForegroundWindow($mainWindow.Current.NativeWindowHandle)
+                    $step = "Main"
+                    $retryCount = 0
+                } else {
+                    Log "  尋找視窗:  ❌ 無法抓取 NewHiGate 視窗，嘗試啟動 NewHiGate 程式..." Yellow
+                    Unblock-File -LiteralPath "C:\Program Files\CHTTL\NewHiGate\NewHiGate.exe"
+                    Start-Process "C:\Program Files\CHTTL\NewHiGate\NewHiGate.exe"
+                    Start-Sleep -Seconds 10
+                }
+            }
+
+            "Main" {
+                Log "步驟: 主視窗"
+                $mainWindow = Get-Window -WindowTitle "HiGate連線軟體 v6.5.9"
+                if ($mainWindow -ne $null) {
+                    Log "  主視窗: 找到主視窗 $($mainWindow.Current.NativeWindowHandle)"
+
+                    $controls = Get-WindowControls -Window $mainWindow -ClassName "*BUTTON*" -Name "手動設定"
+                    Log "  主視窗: 選擇 '手動設定'。"
+
+                    Send-Click $controls[0]
+
+                    $controls = Get-WindowControls -Window $mainWindow -ClassName "*EDIT*" -Name "*"
+
+
+                    Log "  主視窗: 填寫LDAP帳號"
+                    if ($controls[0].Current.Name.Length -eq 0) { Set-Text $controls[0] $account }
+                  
+                    $serverIPs = $serverIP -split ","
+                    $global:serverIPIndex = ($global:serverIPIndex + 1) % $serverIPs.Length
+
+                    Log "  主視窗: 填寫伺服器IP $($serverIPs[$global:serverIPIndex])。"
+                    Set-Text $controls[1] $($serverIPs[$global:serverIPIndex])
+
+                    [Win32API]::SendEnter($mainWindow.Current.NativeWindowHandle)
+                    Start-Sleep -Seconds 3
+               
+                    $step = "ConnectTest"
+                    $retryCount = 0
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  主視窗: 視窗可能有問題，重新開始。"
+                    }
+                }
+            }
+            "ConnectTest" {
+                Log "步驟: 狀態診斷"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                if ($window -ne $null) {
+                    $controls = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                    Show-Highlight $controls[0].Current.NativeWindowHandle -seconds 2 -thick 3
+                    if ($controls[0].Current.IsEnabled) {
+                        Log "  狀態診斷: 連線測試成功"
+                        # Send-Click $controls[0]
+                        [Win32API]::SendEnter($window.Current.NativeWindowHandle)
+                        $step = "AuthSelect"
+                        $retryCount = 0
+                    } else {
+                        Log "  狀態診斷: 等待連線測試"
+                        $retryCount++
+                        if ($retryCount -ge 5) {
+                            Log "失敗五次 回主畫面"
+                            [Win32API]::SendEsc($window.Current.NativeWindowHandle)
+                            # Send-Click $controls[1]
+                            $step = "Main"
+                            $retryCount = 0
+
+                        }
+                    }
+                    Start-Sleep -Seconds 3
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  狀態診斷: 視窗可能有問題，重新開始。"
+                    }
+                }
+            }
+            "AuthSelect" {
+                Log "步驟: 認證列表"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                if ($window -ne $null) {
+                    $controls = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                    if ($mode -eq "otp") {
+                        Log "  認證列表: 選擇OTP簡訊"
+                        Show-Highlight $controls[2].Current.NativeWindowHandle -seconds 2 -thick 3
+                        Send-Click $controls[2]
+                        $step = "AuthOTP"
+                        $retryCount = 0
+                    } elseif ($mode -eq "card") {
+                        Log "  認證列表: 識別證"
+                        Show-Highlight $controls[1].Current.NativeWindowHandle -seconds 2 -thick 3
+                        Send-Click $controls[1]
+                        $step = "AuthCard"
+                        $retryCount = 0
+                    } elseif ($mode -eq "bio") {
+                        Log "  認證列表: 生物辨識"
+                        Show-Highlight $controls[0].Current.NativeWindowHandle -seconds 2 -thick 3
+                        Send-Click $controls[0]
+                        $step = "AuthBio"
+                        $retryCount = 0
+                    }
+                    Start-Sleep -Seconds 3
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  認證列表: 視窗可能有問題，重新開始。"
+                    }
+                }
+            }
+            "AuthBio" {
+                Log "步驟: 生物辨識登入"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                if ($window -ne $null) {
+                    $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "生物辨識登入"
+                    if ($title -eq $null) {
+                        Log "  生物辨識登入: 登入中..."
+                        $step = "Connecting"
+                        $retryCount = 0
+                    } else {
+                        $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
+                        $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                        if ($title -ne $null) {
+
+                            if ($controls[0].Current.Name.Length -eq 0) {Set-Text $controls[0] $pass}
+
+                            if ($btns[1].Current.IsEnabled) {
+                                Log "  生物辨識登入: 執行登入"
+                                [Win32API]::SendEnter($window.Current.NativeWindowHandle)
+                            }
+                        }
+                        Start-Sleep -Seconds 3
+                    }
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  生物辨識登入: 視窗可能有問題，重新開始。"
+                    }
+                }
+            }
+            "AuthCard" {
+                Log "步驟: 憑證登入"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                
+               
+                if ($window -ne $null) {
+                    $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "憑證登入"
+                    if ($title -eq $null) {
+                        Log "  憑證登入: 登入中..."
+                        $step = "Connecting"
+                        $retryCount = 0
+                    } else {
+                        $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
+                        $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                        if ($title -ne $null) {
+
+                            if ($controls[1].Current.Name.Length -eq 0 -or $controls[1].Current.Name -eq "請輸入LDAP密碼") {Set-Text $controls[1] $pass}
+                            if ($controls[0].Current.Name.Length -eq 0 -or $controls[0].Current.Name -eq "請輸入卡片密碼") { Set-Text $controls[0] $token }
+                            
+                            if ($btns[1].Current.IsEnabled) {
+                                Log "  憑證登入: 執行登入"
+                                [Win32API]::SendEnter($window.Current.NativeWindowHandle)
+                            }
+                        }
+                        Start-Sleep -Seconds 3
+                    }
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  憑證登入: 視窗可能有問題，重新開始。"
+                    }
+                }
+            }
+            "AuthOTP" {
+                Log "步驟: OTP登入"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                if ($window -ne $null) {
+                    $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "OTP登入"
+                    $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
+                    $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                    if ($title -eq $null) {
+                        Log "  OTP登入: 登入中..."
+                        $step = "Connecting"
+                        $retryCount = 0
+                    } else {
+                        if (-not $btns[0].Current.IsEnabled) {
+                            Log "  OTP登入: 登入中....."
+                            Start-Sleep -Seconds 5
+                        } else {
+                            if ($controls[1].Current.Name.Length -eq 0 -or $controls[1].Current.Name -eq "請輸入LDAP密碼") { Set-Text $controls[1] $pass }
+                            if ($controls[0].Current.Name.Length -eq 6 -and $controls[0].Current.Name -ne "請輸入OTP") {
+                                Log "  OTP登入: 執行登入"
+                                Send-Click $btns[0]
+                                
+                                Start-Sleep -Seconds 3
+                            } elseif($btns[2].Current.IsEnabled) {
+                                Log "  OTP登入: 發送OTP 簡訊"
+                                
+                                [void][Win32API]::BringWindowToTop($window.Current.NativeWindowHandle)
+                                [void][Win32API]::SetForegroundWindow($window.Current.NativeWindowHandle)
+                                Send-Click $btns[2]
+                                [void][Win32API]::SetFocus($controls[0].Current.NativeWindowHandle)
+                                Start-Sleep -Seconds 10
+                                
+                            } 
+                        }
+                    }
+                } else {
+                    $retryCount++
+                    if($retryCount -ge 5) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  OTP登入: 視窗可能有問題，重新開始。"
+                    }
+                }
+
+            }
+            "Connecting" {
+                Log "步驟: 連線中"
+                $window = Get-Window -WindowTitle "HiGate連線軟體"
+                if ($window -eq $null) {
+                    $step = "Start"
+                    $retryCount = 0
+                } else {
+                    $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
+                    $title = Get-WindowControls -Window $window -ClassName "*Windows*" -Name "建立連線中"
+                    if ($btns[0].Current.Name -eq "中斷連線中") {
+                        Log "  連線中: VPN 可能已經斷線，重新連線" Yellow
+                        [Win32API]::ShowWindow($window.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
+                        [Win32API]::BringWindowToTop($window.Current.NativeWindowHandle)
+                        [Win32API]::SetForegroundWindow($window.Current.NativeWindowHandle)
+                        [Win32API]::SendEsc($window.Current.NativeWindowHandle)
+                        Start-Sleep -Seconds 3
+                    } elseif ($title -eq $null) {
+                        $step = "Start"
+                        $retryCount = 0
+                        Log "  連線中: 畫面可能有問題" Yellow
+                    } else {
+                       Log "  連線中: 連線成功"
+                        Start-Sleep -Seconds 10
+                        $isConnect = $true
+                    }
+                }
+            }
+        }
+        Start-Sleep -Seconds 1
+    }
+}
+
+$desktopPath = [Environment]::GetFolderPath("Desktop")
+
+while ($true) {
+    $locked = Test-WindowsSessionLocked
+    if ($locked -eq $true) {
+        Log "目前畫面鎖定中，可能已經斷線" Yellow
+    } else {
+    $gw = Get-DefaultGateway
+    $hgw = Get-HiGateGateway
+    if ([string]::IsNullOrWhiteSpace($gw) -and [string]::IsNullOrWhiteSpace($hgw)) {
+        Log "無法讀取 Default Gateway，稍後重試" Yellow
+    } elseif(-not [string]::IsNullOrWhiteSpace($hgw) -and ( $hgw.StartsWith("172.") -or $hgw.StartsWith("10."))) {
+        Log "已經連上HiGate VPN，現在Default Gateway $hgw" Green
+    } else {
+        Log "尚未連上HiGate VPN，現在Default Gateway $gw" Yellow
+        Log "嘗試連線HiGate" Yellow
+        Start-HiGate $serverIP $account $token $pass $mode
+    }
+    }
+    Start-Sleep -Seconds 10
+}
+
+'@
+
+$desktopPath = [Environment]::GetFolderPath("Desktop")
+$filePath="$desktopPath\HiGateAuto.ps1"
+$content | Out-File -FilePath $filePath -Encoding utf8
+
+# 檢查是否為 Administrator
+$IsAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole] "Administrator"
+)
+
+if (-not $IsAdmin) {
+    Write-Host "目前不是以系統管理員執行，正在嘗試以系統管理員重新開啟..."
+
+    # 開一個新的 Administrator PowerShell 來執行本腳本
+    Start-Process powershell  -Verb RunAs -ArgumentList "-ExecutionPolicy Bypass -File `"$desktopPath\HiGateAuto.ps1`""
+
+}
