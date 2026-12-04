@@ -3,14 +3,14 @@
 :: @name NewHiGate Auto Connect
 :: @version 2.0.0
 :: @description 
-:: @author kwshih23
+:: @author ns3943
 :: @downloadURL
 ::
 :: # HiGate Auto Connect v2.0.0
 ::
 :: ## 功能
 :: * 一鍵啟動 HiGate 並自動連線
-:: * 自動輸入IP、帳號、IC卡 PIN token
+:: * 自動輸入IP、帳號、OTP, IC卡 PIN token
 :: * VPN 斷線自動重新連線
 ::
 :: ## 特色
