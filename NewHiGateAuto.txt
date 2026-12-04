@@ -302,7 +302,15 @@ function Get-WindowControls {
         }
     )
 }
-
+function Focus-Window {
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Windows.Automation.AutomationElement]$Window
+    )
+    [void][Win32API]::ShowWindow($Window.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
+    [void][Win32API]::BringWindowToTop($Window.Current.NativeWindowHandle)
+    [void][Win32API]::SetForegroundWindow($Window.Current.NativeWindowHandle)
+}
 function Send-Click {
     param(
         [Parameter(Mandatory = $true)]
@@ -580,9 +588,7 @@ function Start-HiGate {
                 } elseif ($mainWindow -ne $null) {
                     Write-Host "LDAP Handle 1: $($mainWindow.Current.NativeWindowHandle)"
                     Log "  尋找視窗: 抓取 HiGate 視窗成功! hWnd $($mainWindow.Current.NativeWindowHandle)"
-                    [Win32API]::ShowWindow($mainWindow.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
-                    [Win32API]::BringWindowToTop($mainWindow.Current.NativeWindowHandle)
-                    [Win32API]::SetForegroundWindow($mainWindow.Current.NativeWindowHandle)
+                    Focus-Window $mainWindow
                     $step = "Main"
                     $retryCount = 0
                 } else {
@@ -598,6 +604,7 @@ function Start-HiGate {
                 $mainWindow = Get-Window -WindowTitle "HiGate連線軟體 v6.5.9"
                 if ($mainWindow -ne $null) {
                     Log "  主視窗: 找到主視窗 $($mainWindow.Current.NativeWindowHandle)"
+                    Focus-Window $mainWindow
 
                     $controls = Get-WindowControls -Window $mainWindow -ClassName "*BUTTON*" -Name "手動設定"
                     Log "  主視窗: 選擇 '手動設定'。"
@@ -634,6 +641,7 @@ function Start-HiGate {
                 Log "步驟: 狀態診斷"
                 $window = Get-Window -WindowTitle "HiGate連線軟體"
                 if ($window -ne $null) {
+                    Focus-Window $window
                     $controls = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
                     Show-Highlight $controls[0].Current.NativeWindowHandle -seconds 2 -thick 3
                     if ($controls[0].Current.IsEnabled) {
@@ -668,6 +676,7 @@ function Start-HiGate {
                 Log "步驟: 認證列表"
                 $window = Get-Window -WindowTitle "HiGate連線軟體"
                 if ($window -ne $null) {
+                    Focus-Window $window
                     $controls = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
                     [void][Win32API]::ShowWindow($window.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
                     [void][Win32API]::BringWindowToTop($window.Current.NativeWindowHandle)
@@ -705,6 +714,7 @@ function Start-HiGate {
                 Log "步驟: 生物辨識登入"
                 $window = Get-Window -WindowTitle "HiGate連線軟體"
                 if ($window -ne $null) {
+                    Focus-Window $window
                     $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "生物辨識登入"
                     if ($title -eq $null) {
                         Log "  生物辨識登入: 登入中..."
@@ -734,6 +744,7 @@ function Start-HiGate {
                 Log "步驟: OTP登入"
                 $window = Get-Window -WindowTitle "HiGate連線軟體"
                 if ($window -ne $null) {
+                    Focus-Window $window
                     $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "OTP登入"
                     $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
                     $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
@@ -773,9 +784,8 @@ function Start-HiGate {
             "AuthCard" {
                 Log "步驟: 憑證登入"
                 $window = Get-Window -WindowTitle "HiGate連線軟體"
-                
-               
                 if ($window -ne $null) {
+                    Focus-Window $window
                     $title = Get-WindowControls -Window $window -ClassName "*STATIC*" -Name "憑證登入"
                     if ($title -eq $null) {
                         Log "  憑證登入: 登入中..."
@@ -818,9 +828,7 @@ function Start-HiGate {
                     $title = Get-WindowControls -Window $window -ClassName "*Windows*" -Name "建立連線中"
                     if ($btns[0].Current.Name -eq "中斷連線中") {
                         Log "  連線中: VPN 可能已經斷線，重新連線" Yellow
-                        [Win32API]::ShowWindow($window.Current.NativeWindowHandle, [Win32API]::SW_RESTORE)
-                        [Win32API]::BringWindowToTop($window.Current.NativeWindowHandle)
-                        [Win32API]::SetForegroundWindow($window.Current.NativeWindowHandle)
+                        Focus-Window $window
                         [Win32API]::SendEsc($window.Current.NativeWindowHandle)
                         Start-Sleep -Seconds 3
                     } elseif ($title -eq $null) {
