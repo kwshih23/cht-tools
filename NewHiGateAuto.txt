@@ -754,13 +754,10 @@ function Start-HiGate {
                                 Start-Sleep -Seconds 3
                             } elseif($btns[2].Current.IsEnabled) {
                                 Log "  OTP登入: 發送OTP 簡訊"
-                                
-                                [void][Win32API]::BringWindowToTop($window.Current.NativeWindowHandle)
-                                [void][Win32API]::SetForegroundWindow($window.Current.NativeWindowHandle)
                                 Send-Click $btns[2]
-                                [void][Win32API]::SetFocus($controls[0].Current.NativeWindowHandle)
+                                Start-Sleep -Seconds 1
+                                Send-Click $controls[0]
                                 Start-Sleep -Seconds 10
-                                
                             } 
                         }
                     }
@@ -787,8 +784,13 @@ function Start-HiGate {
                     } else {
                         $controls = Get-WindowControls -Window $window -ClassName "*EDIT*" -Name "*"
                         $btns = Get-WindowControls -Window $window -ClassName "*BUTTON*" -Name "*"
-                        if ($controls[1].Current.Name.Length -eq 0 -or $controls[1].Current.Name -eq "請輸入LDAP密碼") {Set-Text $controls[1] $pass}
-                        if ($controls[0].Current.Name.Length -eq 0 -or $controls[0].Current.Name -eq "請輸入卡片密碼") { Set-Text $controls[0] $token }
+                        if ($controls[1].Current.Name.Length -eq 0 -or $controls[1].Current.Name -eq "請輸入LDAP密碼") {
+                            Set-Text $controls[1] $pass
+                        }
+                        if ($controls[0].Current.Name.Length -eq 0 -or $controls[0].Current.Name -eq "請輸入卡片密碼") { 
+                            Send-Click $controls[0]
+                            Set-Text $controls[0] $token
+                        }
                         
                         if ($btns[1].Current.IsEnabled) {
                             Log "  憑證登入: 執行登入"
